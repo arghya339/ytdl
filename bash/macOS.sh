@@ -4,7 +4,7 @@
 
 [ -f "$ytdlJson" ] && AutoUpdatesDependencies=$(jq -r '.AutoUpdatesDependencies' "$ytdlJson" 2>/dev/null) || AutoUpdatesDependencies=true
 
-formulaeUpdate() {
+pkgUpdate() {
   local formulae=$1
   if echo "$outdatedFormulae" | grep -q "^$formulae" 2>/dev/null; then
     echo -e "$running Upgrading $formulae formulae.."
@@ -12,7 +12,7 @@ formulaeUpdate() {
   fi
 }
 
-formulaeInstall() {
+pkgInstall() {
   local formulae=$1
   if ! echo "$formulaeList" | grep -q "$formulae" 2>/dev/null; then
     echo -e "$running Installing $formulae formulae.."
@@ -20,7 +20,7 @@ formulaeInstall() {
   fi
 }
 
-formulaeReinstall() {
+pkgReinstall() {
   local formulae=$1
   if echo "$formulaeList" | grep -q "$formulae" 2>/dev/null; then
     echo -e "$running Reinstalling $formulae formulae.."
@@ -28,7 +28,7 @@ formulaeReinstall() {
   fi
 }
 
-formulaeUninstall() {
+pkgUninstall() {
   local formulae=$1
   if echo "$formulaeList" | grep -q "$formulae" 2>/dev/null; then
     echo -e "$running Uninstalling $formulae formulae.."
@@ -40,19 +40,19 @@ dependencies() {
   formulaeList=$(brew list 2>/dev/null)
   outdatedFormulae=$(brew outdated 2>/dev/null)
   grep -q "^yt-dlp" <<< "$outdatedFormulae" && open "https://github.com/yt-dlp/yt-dlp/releases"
-  brew --version &>/dev/null && brew update > /dev/null 2>&1 || /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-  formulaeInstall "bash"
-  formulaeInstall "grep"
-  formulaeInstall "curl"
-  formulaeInstall "jq"
-  formulaeInstall "ca-certificate"
-  formulaeInstall "aria2"
-  formulaeInstall "python"
-  formulaeInstall "ffmpeg"
-  formulaeInstall "yt-dlp"
-  formulaeInstall "nodejs"
-  formulaeInstall "deno"
-  formulaeInstall "imagemagick"
+  brew --version &>/dev/null && brew update &>/dev/null || /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+  pkgInstall "bash"
+  pkgInstall "grep"
+  pkgInstall "curl"
+  pkgInstall "jq"
+  pkgInstall "ca-certificate"
+  pkgInstall "aria2"
+  pkgInstall "python"
+  pkgInstall "ffmpeg"
+  pkgInstall "yt-dlp"
+  pkgInstall "nodejs"
+  pkgInstall "deno"
+  pkgInstall "imagemagick"
   # https://github.com/aria2/aria2/issues/1920
   aria2c -q -U "User-Agent: $USER_AGENT" --header="Referer: https://one.one.one.one/" --ca-certificate="/etc/ssl/cert.pem" --async-dns=true --async-dns-server="$cloudflareIP" "https://one.one.one.one/" >/dev/null 2>&1
   # https://aria2.github.io/manual/en/html/aria2c.html#exit-status

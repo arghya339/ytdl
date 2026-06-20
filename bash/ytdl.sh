@@ -41,11 +41,17 @@ checkInternet() {
   fi
 }
 
+isMacOS=false; isAndroid=false; isFedora=false
 if [[ "$(uname)" == "Darwin" ]]; then
-  isMacOS=true; isAndroid=false
+  isMacOS=true; scripts=(macOS)
 elif [[ -d "/sdcard" ]] && [[ -d "/system" ]]; then
-  isAndroid=true; isMacOS=false
+  isAndroid=true; scripts=(Termux)
+elif [[ -f "/etc/os-release" ]]; then
+  if grep -qi "fedora" /etc/os-release 2>/dev/null; then
+    isFedora=true; scripts=(Fedora)
+  fi
 fi
+scripts+=(managePlaylistItems Tools fileSelector menu confirmPrompt)
 
 read rows cols < <(stty size)
 ytdl="$HOME/.ytdl"
@@ -67,10 +73,6 @@ ynButtons=("<Yes>" "<No>")
 tfButtons=("<true>" "<false>")
 buttonsSymbol="➤"; symbol0="[ ]"; symbol1="[*]"
 [ $isMacOS == true ] && cert="--ca-certificate=/etc/ssl/cert.pem" || cert=
-
-[ $isAndroid == true ] && scripts=(Termux)
-[ $isMacOS == true ] && scripts=(macOS)
-scripts+=(managePlaylistItems Tools fileSelector menu confirmPrompt)
 
 run() {
   if [ $isAndroid == true ]; then
@@ -95,6 +97,8 @@ updates() {
     [ ! -f "$PREFIX/bin/ytdl" ] && ln -s ~/.ytdl.sh $PREFIX/bin/ytdl
   elif [ $isMacOS == true ]; then
     [ ! -f "/usr/local/bin/ytdl" ] && ln -s $HOME/.ytdl.sh /usr/local/bin/ytdl
+  else
+    [ ! -f "/usr/local/bin/ytdl" ] && sudo ln -s $HOME/.ytdl.sh /usr/local/bin/ytdl
   fi
   [ ! -x $HOME/.ytdl.sh ] && chmod +x $HOME/.ytdl.sh
   for ((c=0; c<${#scripts[@]}; c++)); do
@@ -549,19 +553,17 @@ while true; do
       updates
       dependencies
       if [ $isMacOS == true ]; then
-        formulaeUpdate "vlc"
-        formulaeUpdate "aural"
-        formulaeUpdate "freetube"
-        formulaeUpdate "pear-desktop"  # https://github.com/pear-devs/pear-desktop
+        pkgUpdate "vlc"
+        pkgUpdate "aural"
+        pkgUpdate "freetube"
+        pkgUpdate "pear-desktop"  # https://github.com/pear-devs/pear-desktop
       fi
       ;;
     Online\ Play)
       if [ $isMacOS == true ]; then
         echo -e "$running Installing Online Player..."
-        formulaeInstall "freetube"  # install freetube for online YT video playback
-        open -a "FreeTube"
-        formulaeInstall "pear-desktop"  # install pear-desktop for online YT Music audio playback
-        open -a "YouTube Music"
+        pkgInstall "freetube" && open -a "FreeTube"  # install and open freetube for online YT video playback
+        pkgInstall "pear-desktop" && open -a "YouTube Music"  # install and open pear-desktop for online YT Music audio playback
       fi
       ;;
     Download) dl ;;
@@ -790,20 +792,20 @@ while true; do
     Player)
       if [ $isMacOS == true ]; then
         ehco -e "$running Installing Player..."
-        formulaeInstall "vlc"  # install vlc player for local/remote video playback
-        formulaeInstall "aural"  # install aural player for local audio playback
+        pkgInstall "vlc"  # install vlc player for local/remote video playback
+        pkgInstall "aural"  # install aural player for local audio playback
       fi
       ;;
     Reinstall)
       if [ $isMacOS == true ]; then
-        formulaeReinstall "jq"
-        formulaeReinstall "aria2"
-        formulaeReinstall "python"
-        formulaeReinstall "ffmpeg"
-        formulaeReinstall "yt-dlp"
-        formulaeReinstall "nodejs"
-        formulaeReinstall "deno"
-        formulaeReinstall "imagemagick"
+        pkgReinstall "jq"
+        pkgReinstall "aria2"
+        pkgReinstall "python"
+        pkgReinstall "ffmpeg"
+        pkgReinstall "yt-dlp"
+        pkgReinstall "nodejs"
+        pkgReinstall "deno"
+        pkgReinstall "imagemagick"
       fi
       ;;
     Uninstall)
@@ -821,42 +823,37 @@ while true; do
                 [ -f "$HOME/.termux/widget/dynamic_shortcuts/ytdl" ] && rm -f "$HOME/.termux/widget/dynamic_shortcuts/ytdl"
               elif [ $isMacOS == true ]; then
                 [ -f "/usr/local/bin/ytdl" ] && rm -f "/usr/local/bin/ytdl"
+              else
+                [ -f "/usr/local/bin/ytdl" ] && sudo rm -f "/usr/local/bin/ytdl"
               fi
               confirmPrompt "Do you want to remove this script-related dependency?" "ynButtons" "1" && response=Yes || response=No
               case "$response" in
                 Yes)
-                  if [ $isAndroid == true ]; then
-                    pkgUninstall "jq"
-                    pkgUninstall "aria2c"
-                    pkgUninstall "python"
-                    pkgUninstall "ffmpeg"
-                    pkgUninstall "python-yt-dlp"
-                    pkgUninstall "nodejs"
-                    pkgUninstall "deno"
-                    pkgUninstall "imagemagick"
-                  elif [ $isMacOS == true ]; then
-                    formulaeUninstall "jq"
-                    formulaeUninstall "aria2c"
-                    formulaeUninstall "python"
-                    formulaeUninstall "ffmpeg"
-                    formulaeUninstall "yt-dlp"
-                    formulaeUninstall "nodejs"
-                    formulaeUninstall "deno"
-                    formulaeUninstall "imagemagick"
-                  fi
+                  pkgUninstall "jq"
+                  pkgUninstall "aria2c"
+                  pkgUninstall "python"
+                  pkgUninstall "ffmpeg"
+                  [ $isAndroid == true ] && pkgUninstall "python-yt-dlp" || pkgUninstall "yt-dlp"
+                  pkgUninstall "nodejs"
+                  [ $isFedora == true ] && { rm -rf ~/.deno ~/.cache/deno; sed -i '/\.deno\/env/d' ~/.bashrc; source ~/.bashrc; } || pkgUninstall "deno"
+                  pkgUninstall "imagemagick"
                   ;;
               esac
               confirmPrompt "Do you want to remove Player?" "ynButtons" "1" && response=Yes || response=No
               case "$response" in
                 Yes)
                   if [ $isMacOS == true ]; then
-                    formulaeUninstall "vlc"
-                    formulaeUninstall "aural"
-                    formulaeUninstall "freetube"
-                    formulaeUninstall "pear-desktop"  # youtube-music uninstall
+                    pkgUninstall "vlc"
+                    pkgUninstall "aural"
+                    pkgUninstall "freetube"
+                    pkgUninstall "pear-desktop"  # youtube-music uninstall
                   fi
                   ;;
               esac
+              printf '\033[2J\033[3J\033[H'
+              echo -e "$good ${Yellow}ytdl has been uninstalled successfully :(${Reset}"
+              echo -e "💔 ${Yellow}We're sorry to see you go. Feel free to reinstall anytime!${Reset}"
+              if [ $isAndroid == true ]; then termux-open "https://github.com/arghya339/ytdl"; elif [ $isMacOS == true ]; then open "https://github.com/arghya339/ytdl"; else xdg-open "https://github.com/arghya339/ytdl" &>/dev/null; fi
               ;;
           esac
         ;;

@@ -1,6 +1,6 @@
 <h1 align="center">yt >_dl</h1>
 <p align="center">
-A feature-rich command-line Video/Audio Downloader for macOS/Android, based on yt-dlp.
+A feature-rich command-line Video/Audio Downloader for macOS/Android/Fedora, based on yt-dlp.
 <br>
 <br>
 <img src="docs/.images/Main.png">
@@ -31,10 +31,12 @@ A feature-rich command-line Video/Audio Downloader for macOS/Android, based on y
 - Smaller size script (lessthen 40 KB), allowing you to save space on your device
 
 ## Prerequisites
-- macOS / Android device with working internet connection.
+- macOS / Android / Fedora device with working internet connection.
 
 ## Usage
-- Open macOS Terminal / [Termux](https://github.com/termux/termux-app/releases) and run the script with the following command:
+![Android](https://img.shields.io/badge/Android-3DDC84?style=for-the-badge&logo=android&logoColor=white) ![macOS](https://img.shields.io/badge/mac%20os-000000?style=for-the-badge&logo=macos&logoColor=F0F0F0) ![Fedora](https://img.shields.io/badge/Fedora-294172?style=for-the-badge&logo=fedora&logoColor=white)
+
+Open macOS/Fedora Terminal or [Termux](https://github.com/termux/termux-app/releases) and run the script with the following command:
 ```sh
 curl -L --progress-bar -o "$HOME/.ytdl.sh" "https://raw.githubusercontent.com/arghya339/ytdl/refs/heads/main/bash/ytdl.sh" && bash ~/.ytdl.sh
 ```
