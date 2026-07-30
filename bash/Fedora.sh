@@ -42,6 +42,7 @@ dependencies() {
   pkgInstall "jq"
   pkgInstall "aria2"
   pkgInstall "python"
+  python3 -m pip show curl-cffi &>/dev/null || python3 -m pip install curl-cffi &>/dev/null
   pkgInstall "ffmpeg"
   pkgInstall "yt-dlp"
   pkgInstall "nodejs"

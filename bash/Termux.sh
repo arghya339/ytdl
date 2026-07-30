@@ -60,6 +60,7 @@ dependencies() {
   pkgInstall "gawk"  # gnu awk update
   pkgInstall "sed"  # sed update
   pkgInstall "python"
+  python3 -m pip show curl-cffi &>/dev/null || python3 -m pip install curl-cffi &>/dev/null
   pkgInstall "libc++"  # libc++ update
   pkgInstall "ffmpeg"
   pkgInstall "python-yt-dlp"

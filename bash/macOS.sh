@@ -45,12 +45,13 @@ dependencies() {
   pkgInstall "grep"
   pkgInstall "curl"
   pkgInstall "jq"
-  pkgInstall "ca-certificate"
+  pkgInstall "ca-certificates"
   pkgInstall "aria2"
   pkgInstall "python"
+  python3 -m pip show curl-cffi &>/dev/null || python3 -m pip install curl-cffi --break-system-packages --user &>/dev/null
   pkgInstall "ffmpeg"
   pkgInstall "yt-dlp"
-  pkgInstall "nodejs"
+  pkgInstall "node"
   pkgInstall "deno"
   pkgInstall "imagemagick"
   # https://github.com/aria2/aria2/issues/1920

@@ -72,13 +72,15 @@ bButtons=("<Select>" "<Back>")
 ynButtons=("<Yes>" "<No>")
 tfButtons=("<true>" "<false>")
 buttonsSymbol="➤"; symbol0="[ ]"; symbol1="[*]"
-[ $isMacOS == true ] && cert="--ca-certificate=/etc/ssl/cert.pem" || cert=
+#[ $isMacOS == true ] && cert="--ca-certificate=/etc/ssl/cert.pem" || cert=
 
 run() {
   if [ $isAndroid == true ]; then
     [ ! -f "$PREFIX/bin/ytdl" ] && ln -s ~/.ytdl.sh $PREFIX/bin/ytdl
   elif [ $isMacOS == true ]; then
     [ ! -f "/usr/local/bin/ytdl" ] && ln -s $HOME/.ytdl.sh /usr/local/bin/ytdl
+  else
+    [ ! -f "/usr/local/bin/ytdl" ] && sudo ln -s $HOME/.ytdl.sh /usr/local/bin/ytdl
   fi
   [ ! -x $HOME/.ytdl.sh ] && chmod +x $HOME/.ytdl.sh
   
@@ -137,7 +139,7 @@ crop_artwork() {
   latest_mp3=$(ls -t "$Music"/*.mp3 | head -1)
   
   # Download thumbnail separately || --write-thumbnail
-  yt-dlp --js-runtimes deno --remote-components ejs:github --skip-download --write-thumbnail --convert-thumbnails png "$url" -o "$Music/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+  yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github --skip-download --write-thumbnail --convert-thumbnails png "$url" -o "$Music/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
   
   latest_png=$(ls -t "$Music"/*.png | head -1)
   
@@ -146,32 +148,33 @@ crop_artwork() {
     magick "$latest_png" -thumbnail 500x500^ -gravity center -extent 500x500 "$cropped_png"
     
     ffmpeg -i "$latest_mp3" -i "$cropped_png" -map 0 -map 1 -c copy -id3v2_version 3 -metadata:s:v title="Album cover" -metadata:s:v comment="Cover (front)" -y "${latest_mp3%.*}.temp.mp3" &>/dev/null
-      
-      mv -f "${latest_mp3%.*}.temp.mp3" "$latest_mp3"
-      rm -f "$latest_png" "$cropped_png"
+    
+    [ -f "${latest_mp3%.*}.temp.mp3" ] && mv -f "${latest_mp3%.*}.temp.mp3" "$latest_mp3"
+    rm -f "$latest_png" "$cropped_png"
   fi
 }
 
 playlistNameAsAlbumMetadata() {
   latest_video="$Movies/$(ls -t $Movies | grep -E '\.(mp4|mkv)$' | head -1)"
   ext="${latest_video##*.}"
-  if echo "$url 2>&1" | grep -qF "playlist"; then
+  if grep -qF "playlist" <<< "$url"; then
     latest_infoJson=$(ls -t "$Movies"/*.info.json | head -1)
     if ffmpeg -i "$latest_video" 2>&1 | grep -q "PURL"; then
       playlistUrl=$(ffprobe -v error -show_entries format_tags=PURL -of default=noprint_wrappers=1:nokey=1 "$latest_video")
       ffmpeg -i "$latest_video" -c copy -metadata PURL= -metadata VURL="$playlistUrl" -y "${latest_video%.*}.temp.$ext"
-      rm -f "$latest_video" && mv "${latest_video%.*}.temp.$ext" "$latest_video"
+      [ -f "${latest_video%.*}.temp.$ext" ] && mv -f "${latest_video%.*}.temp.$ext" "$latest_video"
       playlistUrl=$(jq -r '.id' "$latest_infoJson")
-      ffmpeg -i "$latest_video" -c copy -metadata AURL="https://www.youtube.com/playlist?list=$playlistUrl" -y "${latest_video%.*}.temp.$ext"
-      rm -f "$latest_video" && mv "${latest_video%.*}.temp.$ext" "$latest_video"
+      ffmpeg -i "$latest_video" -c copy -metadata AURL="$playlistUrl" -y "${latest_video%.*}.temp.$ext"
+      [ -f "${latest_video%.*}.temp.$ext" ] && mv -f "${latest_video%.*}.temp.$ext" "$latest_video"
     fi
     if ! ffmpeg -i "$latest_video" 2>&1 | grep -q "album"; then
       playlistTitle=$(jq -r '.title' "$latest_infoJson")
       ffmpeg -i "$latest_video" -c copy -metadata album="$playlistTitle" -y "${latest_video%.*}.temp.$ext"
-      rm -f "$latest_video" && mv "${latest_video%.*}.temp.$ext" "$latest_video"
+      [ -f "${latest_video%.*}.temp.$ext" ] && mv -f "${latest_video%.*}.temp.$ext" "$latest_video"
     fi
+    rm -f "$latest_infoJson"
   fi
-} 
+}
 
 audioFormatExtraction() {
   mapfile -t audioOnly < <(grep -E "audio only" <<< "$urlInfo")
@@ -203,7 +206,7 @@ audioFormatExtraction() {
 
 
 URLData() {
-  urlInfo=$(yt-dlp --js-runtimes deno --remote-components ejs:github -F "$url" -q 2>&1)
+  urlInfo=$(yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -F "$url" -q 2>&1)
   if echo "$urlInfo" | grep -qF "ERROR"; then
     echo -e "$bad ${Red}Failed to fetch URL data !!${Reset}"
     bash $fullScriptPath
@@ -270,9 +273,9 @@ dl() {
     printf '\033[2J\033[3J\033[H'
     print_ytdlp
     read -r -p "Type URL: " url  # https://youtu.be/__NeP0RqACU
-    grep -qF "?feature=shared" <<< "$url" && url=$(echo "$url" | sed 's/\?feature=shared//')
+    grep -qF "?feature=shared" <<< "$url" && url=$(sed 's/\?feature=shared//' <<< "$url")
     echo -e "\n$running Fetching URL metadata...\n"
-    infoJson=$(yt-dlp --js-runtimes deno --remote-components ejs:github -j "$url" -q --no-warnings 2>/dev/null)
+    infoJson=$(yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -j "$url" -q --no-warnings 2>/dev/null)
     playlist_id=($(jq -r '.playlist_id' <<< "$infoJson"))
     if [ "${playlist_id[0]}" != "null" ]; then
       mapfile -t playlist_title < <(jq -r '.playlist_title' <<< "$infoJson")
@@ -303,10 +306,10 @@ dl() {
       echo -e "$info The entered URL contain a playlist with a total of $playlist_count videos.\n"
       buttons=("<Entire>" "<Select>"); confirmPrompt "Download Entire playlist or Select videos?" "buttons" && choice="Entire" || choice="Select"
         if [ "$choice" == "Select" ]; then
-            managePlaylistItems
-            infoJson=$(yt-dlp --js-runtimes deno --remote-components ejs:github -j "$url" --playlist-items "$playlist_items" -q --no-warnings 2>/dev/null)
+          managePlaylistItems
+          infoJson=$(yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -j "$url" --playlist-items "$playlist_items" -q --no-warnings 2>/dev/null)
         else
-            ehco -e "\n\n$notice Entire playlist selected !!"
+          echo -e "\n\n$notice Entire playlist selected !!"
         fi
       URLData
     else
@@ -317,8 +320,8 @@ dl() {
   while true; do
     case "$format" in
       [Bb][Ee][Ss][Tt][Vv][Ii][Dd][Ee][Oo])
-        if yt-dlp --js-runtimes deno --remote-components ejs:github -F $url | grep -qE 'video'; then
-          yt-dlp --js-runtimes deno --remote-components ejs:github --force-overwrite -f 'bestvideo+bestaudio' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mp4 --embed-thumbnail --add-metadata --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+        if yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -F $url | grep -qE 'video'; then
+          yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github --force-overwrite -f 'bestvideo+bestaudio' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mp4 --embed-thumbnail --add-metadata --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
           [ $? -ne 0 ] && { cat $ytdl/ytdlp_error_log.txt; echo -e "${Yellow}Failed to download MP4!${Reset}"; }
           echo; read -p "Press Enter to continue..."
           break
@@ -327,12 +330,12 @@ dl() {
         fi
         ;;
       4320* | 8[Kk] | [Ff][Uu][Hh][Dd])
-        if yt-dlp --js-runtimes deno --remote-components ejs:github -F $url | grep -q -E '4320p'; then
-          yt-dlp --js-runtimes deno --remote-components ejs:github -f 'bestvideo[height<=4320]+bestaudio[ext=webm]' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mkv --embed-thumbnail --add-metadata --write-info-json --write-subs --sub-lang all --sub-format vtt --sponsorblock-mark sponsor --external-downloader-args "aria2c: -x 16 -s 16 --console-log-level=error --download-result=hide --summary-interval=0" $cert "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+        if yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -F $url | grep -q -E '4320p'; then
+          yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -f 'bestvideo[height<=4320]+bestaudio[ext=webm]' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mkv --embed-thumbnail --add-metadata --write-info-json --write-subs --sub-lang all --sub-format vtt --sponsorblock-mark sponsor --external-downloader-args "aria2c: -x 16 -s 16 --console-log-level=error --download-result=hide --summary-interval=0" $cert "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
           if [ $? -ne 0 ]; then
             cat $ytdl/ytdlp_error_log.txt
             echo -e "${Yellow}Failed to download 4320p MKV! Falling back to default quality (bestvideo+bestaudio MKV).${Reset}"
-            yt-dlp --js-runtimes deno --remote-components ejs:github --force-overwrite -f 'bestvideo+bestaudio' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mkv --embed-thumbnail --add-metadata --write-subs --sub-lang all --sub-format vtt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+            yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github --force-overwrite -f 'bestvideo+bestaudio' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mkv --embed-thumbnail --add-metadata --write-subs --sub-lang all --sub-format vtt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
           fi
           playlistNameAsAlbumMetadata
           echo; read -p "Press Enter to continue..."
@@ -342,12 +345,12 @@ dl() {
         fi
         ;;
       2160* | 4[Kk] | [Uu][Hh][Dd])
-        if yt-dlp --js-runtimes deno --remote-components ejs:github -F $url | grep -q -E '2160p'; then
-          yt-dlp --js-runtimes deno --remote-components ejs:github -f 'bestvideo[height=2160]+bestaudio[ext=webm]' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mkv --embed-thumbnail --add-metadata --write-info-json --write-subs --sub-lang all --sub-format vtt --sponsorblock-mark sponsor --external-downloader-args "aria2c: -x 16 -s 16 --console-log-level=error --download-result=hide --summary-interval=0" $cert "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+        if yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -F $url | grep -q -E '2160p'; then
+          yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -f 'bestvideo[height=2160]+bestaudio[ext=webm]' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mkv --embed-thumbnail --add-metadata --write-info-json --write-subs --sub-lang all --sub-format vtt --sponsorblock-mark sponsor --external-downloader-args "aria2c: -x 16 -s 16 --console-log-level=error --download-result=hide --summary-interval=0" $cert "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
           if [ $? -ne 0 ]; then
             cat $ytdl/ytdlp_error_log.txt
             echo -e "$notice ${Yellow}Failed to download 2160p MKV! Falling back to default quality (bestvideo+bestaudio MKV).${Reset}"
-            yt-dlp --js-runtimes deno --remote-components ejs:github --force-overwrite -f 'bestvideo+bestaudio' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mkv --embed-thumbnail --add-metadata --write-subs --sub-lang all --sub-format vtt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+            yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github --force-overwrite -f 'bestvideo+bestaudio' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mkv --embed-thumbnail --add-metadata --write-subs --sub-lang all --sub-format vtt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
           fi
           playlistNameAsAlbumMetadata
           echo; read -p "Press Enter to continue..."
@@ -357,12 +360,12 @@ dl() {
         fi
         ;;
       1440* | 2[Kk] | [Qq][Hh][Dd])
-        if yt-dlp --js-runtimes deno --remote-components ejs:github -F $url | grep -q -E '1440p'; then
-          yt-dlp --js-runtimes deno --remote-components ejs:github -f 'bestvideo[height=1440]+bestaudio[ext=webm]' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mkv --embed-thumbnail --add-metadata --write-info-json --write-subs --sub-lang all --sub-format vtt --sponsorblock-mark sponsor --external-downloader-args "aria2c: -x 16 -s 16 --console-log-level=error --download-result=hide --summary-interval=0" $cert "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+        if yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -F $url | grep -q -E '1440p'; then
+          yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -f 'bestvideo[height=1440]+bestaudio[ext=webm]' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mkv --embed-thumbnail --add-metadata --write-info-json --write-subs --sub-lang all --sub-format vtt --sponsorblock-mark sponsor --external-downloader-args "aria2c: -x 16 -s 16 --console-log-level=error --download-result=hide --summary-interval=0" $cert "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
           if [ $? -ne 0 ]; then
             cat $ytdl/ytdlp_error_log.txt
             echo -e "$notice ${Yellow}Failed to download 1440p MKV! Falling back to default quality (bestvideo+bestaudio MKV).${Reset}"
-            yt-dlp --js-runtimes deno --remote-components ejs:github --force-overwrite -f 'bestvideo+bestaudio' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mkv --embed-thumbnail --add-metadata --write-subs --sub-lang all --sub-format vtt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+            yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github --force-overwrite -f 'bestvideo+bestaudio' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mkv --embed-thumbnail --add-metadata --write-subs --sub-lang all --sub-format vtt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
           fi
           playlistNameAsAlbumMetadata
           echo; read -p "Press Enter to continue..."
@@ -372,12 +375,12 @@ dl() {
         fi
         ;;
       1080* | [Ff][Hh][Dd])
-        if yt-dlp --js-runtimes deno --remote-components ejs:github -F $url | grep -q -E '1080p'; then
-          yt-dlp --js-runtimes deno --remote-components ejs:github -f 'bestvideo[height=1080]+bestaudio[ext=m4a]' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mkv --embed-thumbnail --add-metadata --write-info-json --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+        if yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -F $url | grep -q -E '1080p'; then
+          yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -f 'bestvideo[height=1080]+bestaudio[ext=m4a]' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mkv --embed-thumbnail --add-metadata --write-info-json --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
           if [ $? -ne 0 ]; then
             cat $ytdl/ytdlp_error_log.txt
             echo -e "${Yellow}Failed to download 1080p MKV! Falling back to default quality (bestvideo+bestaudio MKV).${Reset}"
-            yt-dlp --js-runtimes deno --remote-components ejs:github --force-overwrite -f 'bestvideo+bestaudio' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mkv --embed-thumbnail --add-metadata --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+            yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github --force-overwrite -f 'bestvideo+bestaudio' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mkv --embed-thumbnail --add-metadata --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
           fi
           playlistNameAsAlbumMetadata
           echo; read -p "Press Enter to continue..."
@@ -387,12 +390,12 @@ dl() {
         fi
         ;;
       720* | [Hh][Dd])
-        if yt-dlp --js-runtimes deno --remote-components ejs:github -F $url | grep -q -E '720p'; then
-          yt-dlp --js-runtimes deno --remote-components ejs:github -f 'bestvideo[height=720]+bestaudio[ext=m4a]' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mp4 --embed-thumbnail --add-metadata --write-info-json --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+        if yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -F $url | grep -q -E '720p'; then
+          yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -f 'bestvideo[height=720]+bestaudio[ext=m4a]' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mp4 --embed-thumbnail --add-metadata --write-info-json --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
           if [ $? -ne 0 ]; then
             cat $ytdl/ytdlp_error_log.txt
             echo -e "$notice ${Yellow}Failed to download 720p MP4! Falling back to default quality (bestvideo+bestaudio MP4).${Reset}"
-            yt-dlp --js-runtimes deno --remote-components ejs:github --force-overwrite -f 'bestvideo+bestaudio' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mp4 --embed-thumbnail --add-metadata --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+            yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github --force-overwrite -f 'bestvideo+bestaudio' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mp4 --embed-thumbnail --add-metadata --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
           fi
           playlistNameAsAlbumMetadata
           echo; read -p "Press Enter to continue..."
@@ -402,12 +405,12 @@ dl() {
         fi
         ;;
       480* | [Ss][Dd])
-        if yt-dlp --js-runtimes deno --remote-components ejs:github -F $url | grep -q -E '480p'; then
-          yt-dlp --js-runtimes deno --remote-components ejs:github -f 'bestvideo[height=480]+bestaudio[ext=m4a]' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mp4 --embed-thumbnail --add-metadata --write-info-json --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+        if yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -F $url | grep -q -E '480p'; then
+          yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -f 'bestvideo[height=480]+bestaudio[ext=m4a]' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mp4 --embed-thumbnail --add-metadata --write-info-json --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
           if [ $? -ne 0 ]; then
             cat $ytdl/ytdlp_error_log.txt
             echo -e "$notice ${Yellow}Failed to download 480p MP4! Falling back to default quality (bestvideo+bestaudio MP4).${Reset}"
-            yt-dlp --js-runtimes deno --remote-components ejs:github --force-overwrite -f 'bestvideo+bestaudio' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mp4 --embed-thumbnail --add-metadata --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+            yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github --force-overwrite -f 'bestvideo+bestaudio' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mp4 --embed-thumbnail --add-metadata --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
           fi
           playlistNameAsAlbumMetadata
           echo; read -p "Press Enter to continue..."
@@ -417,12 +420,12 @@ dl() {
         fi
         ;;
       360*)
-        if yt-dlp --js-runtimes deno --remote-components ejs:github -F $url | grep -q -E '360p'; then
-          yt-dlp --js-runtimes deno --remote-components ejs:github -f 'bestvideo[height=360]+bestaudio[ext=m4a]' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mp4 --embed-thumbnail --add-metadata --write-info-json --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+        if yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -F $url | grep -q -E '360p'; then
+          yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -f 'bestvideo[height=360]+bestaudio[ext=m4a]' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mp4 --embed-thumbnail --add-metadata --write-info-json --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
           if [ $? -ne 0 ]; then
             cat $ytdl/ytdlp_error_log.txt
             echo -e "$notice ${Yellow}Failed to download 360p MP4! Falling back to default quality (bestvideo+bestaudio MP4).${Reset}"
-            yt-dlp --js-runtimes deno --remote-components ejs:github --force-overwrite -f 'bestvideo+bestaudio' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mp4 --embed-thumbnail --add-metadata --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+            yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github --force-overwrite -f 'bestvideo+bestaudio' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mp4 --embed-thumbnail --add-metadata --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
           fi
           playlistNameAsAlbumMetadata
           echo; read -p "Press Enter to continue..."
@@ -432,12 +435,12 @@ dl() {
         fi
         ;;
       240*)
-        if yt-dlp --js-runtimes deno --remote-components ejs:github -F $url | grep -q -E '240p'; then
-          yt-dlp --js-runtimes deno --remote-components ejs:github -f 'bestvideo[height=240]+bestaudio[ext=m4a]' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mp4 --embed-thumbnail --add-metadata --write-info-json --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+        if yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -F $url | grep -q -E '240p'; then
+          yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -f 'bestvideo[height=240]+bestaudio[ext=m4a]' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mp4 --embed-thumbnail --add-metadata --write-info-json --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
           if [ $? -ne 0 ]; then
             cat $ytdl/ytdlp_error_log.txt
             echo -e "$notice ${Yellow}Failed to download 240p MP4! Falling back to default quality (bestvideo+bestaudio MP4).${Reset}"
-            yt-dlp --js-runtimes deno --remote-components ejs:github --force-overwrite -f 'bestvideo+bestaudio' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mp4 --embed-thumbnail --add-metadata --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+            yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github --force-overwrite -f 'bestvideo+bestaudio' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mp4 --embed-thumbnail --add-metadata --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
           fi
           playlistNameAsAlbumMetadata
           echo; read -p "Press Enter to continue..."
@@ -447,12 +450,12 @@ dl() {
         fi
         ;;
       144*)
-        if yt-dlp --js-runtimes deno --remote-components ejs:github -F $url | grep -q -E '144p'; then
-          yt-dlp --js-runtimes deno --remote-components ejs:github -f 'bestvideo[height=144]+bestaudio[ext=m4a]' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mp4 --embed-thumbnail --add-metadata --write-info-json --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+        if yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -F $url | grep -q -E '144p'; then
+          yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -f 'bestvideo[height=144]+bestaudio[ext=m4a]' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mp4 --embed-thumbnail --add-metadata --write-info-json --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
           if [ $? -ne 0 ]; then
             cat $ytdl/ytdlp_error_log.txt
             echo -e "$notice ${Yellow}Failed to download 144p MP4! Falling back to default quality (bestvideo+bestaudio MP4).${Reset}"
-            yt-dlp --js-runtimes deno --remote-components ejs:github --force-overwrite -f 'bestvideo+bestaudio' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mp4 --embed-thumbnail --add-metadata --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+            yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github --force-overwrite -f 'bestvideo+bestaudio' $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mp4 --embed-thumbnail --add-metadata --write-subs --sub-lang all --sub-format srt --convert-subs srt --sponsorblock-mark sponsor "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
           fi
           playlistNameAsAlbumMetadata
           echo; read -p "Press Enter to continue..."
@@ -462,13 +465,13 @@ dl() {
         fi
         ;;
       [Bb][Ee][Ss][Tt][Aa][Uu][Dd][Ii][Oo])
-        if yt-dlp --js-runtimes deno --remote-components ejs:github -F $url | grep -q -E 'Default'; then
-          if grep -qE "/youtube.com|w.youtube.com|/youtu.be" <<< "$url"; then
-              yt-dlp --js-runtimes deno --remote-components ejs:github -x --ffmpeg-location $(dirname $(command -v ffmpeg)) --audio-format mp3 $items_args --no-embed-thumbnail --add-metadata --write-subs --sub-lang "all,-live_chat" --sub-format srt --convert-subs srt --sponsorblock-remove music_offtopic "$url" -o "$Music/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+        if yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -F $url | grep -q -E 'Default'; then
+          if grep -qE "/youtube.com|w.youtube.com|/youtu.be|/music.youtube.com" <<< "$url"; then
+              yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -x --ffmpeg-location $(dirname $(command -v ffmpeg)) --audio-format mp3 $items_args --no-embed-thumbnail --add-metadata --write-subs --sub-lang "all,-live_chat" --sub-format srt --convert-subs srt --sponsorblock-remove music_offtopic "$url" -o "$Music/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
               [ $? -eq 0 ] && crop_artwork || { cat $ytdl/ytdlp_error_log.txt; echo -e "${Yellow}Failed to download MP3 from YouTube!${Reset}"; }
           else
-            yt-dlp --js-runtimes deno --remote-components ejs:github -x --ffmpeg-location $(dirname $(command -v ffmpeg)) --audio-format mp3 $items_args --embed-thumbnail --add-metadata --write-subs --sub-lang "all,-live_chat" --sub-format srt --convert-subs srt --sponsorblock-remove music_offtopic $url -o "$Music/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt  # sponsorblock categories: sponsor, intro, outro, selfpromo, preview, filler, interaction, music_offtopic, hook, poi_highlight, chapter, all (default)
-            [ $? -ne 0 ] && { cat $ytdl/ytdlp_error_log.txt; echo -e "${Yellow}Failed to download MP3 from YT Music!${Reset}"; }
+            yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -x --ffmpeg-location $(dirname $(command -v ffmpeg)) --audio-format mp3 $items_args --embed-thumbnail --add-metadata --write-subs --sub-lang "all,-live_chat" --sub-format srt --convert-subs srt --sponsorblock-remove music_offtopic $url -o "$Music/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt  # sponsorblock categories: sponsor, intro, outro, selfpromo, preview, filler, interaction, music_offtopic, hook, poi_highlight, chapter, all (default)
+            [ $? -ne 0 ] && { cat $ytdl/ytdlp_error_log.txt; echo -e "${Yellow}Failed to download MP3!${Reset}"; }
           fi
           echo; read -p "Press Enter to continue..."
           break
@@ -477,13 +480,13 @@ dl() {
         fi
         ;;
       *[Kk])
-        if yt-dlp --js-runtimes deno --remote-components ejs:github -F $url | grep -qE "$format"; then
-          if grep -qE "/youtube.com|w.youtube.com|/youtu.be" <<< "$url"; then
-              yt-dlp --js-runtimes deno --remote-components ejs:github -x --ffmpeg-location $(dirname $(command -v ffmpeg)) --audio-format mp3 $items_args --audio-quality ${format} --no-embed-thumbnail --add-metadata --write-subs --sub-lang "all,-live_chat" --sub-format vtt --sponsorblock-remove music_offtopic $url -o "$Music/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+        if yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -F $url | grep -qE "$format"; then
+          if grep -qE "/youtube.com|w.youtube.com|/youtu.be|/music.youtube.com" <<< "$url"; then
+              yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -x --ffmpeg-location $(dirname $(command -v ffmpeg)) --audio-format mp3 $items_args --audio-quality ${format} --no-embed-thumbnail --add-metadata --write-subs --sub-lang "all,-live_chat" --sub-format vtt --sponsorblock-remove music_offtopic $url -o "$Music/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
               [ $? -eq 0 ] && crop_artwork || { cat $ytdl/ytdlp_error_log.txt; echo -e "${Yellow}Failed to download MP3 from YouTube!${Reset}"; }
-          elif grep -qE "/music.youtube.com" <<< "$url"; then
-            yt-dlp --js-runtimes deno --remote-components ejs:github -x --ffmpeg-location $(dirname $(command -v ffmpeg)) --audio-format mp3 $items_args --audio-quality ${format} --embed-thumbnail --add-metadata --write-subs --sub-lang "all,-live_chat" --sub-format vtt --sponsorblock-remove music_offtopic $url -o "$Music/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt  # --sponsorblock-remove all  # Remove all sponsor segments
-            [ $? -ne 0 ] && { cat $ytdl/ytdlp_error_log.txt; echo -e "${Yellow}Failed to download MP3 from YT Music!${Reset}"; }
+          else
+            yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -x --ffmpeg-location $(dirname $(command -v ffmpeg)) --audio-format mp3 $items_args --audio-quality ${format} --embed-thumbnail --add-metadata --write-subs --sub-lang "all,-live_chat" --sub-format vtt --sponsorblock-remove music_offtopic $url -o "$Music/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt  # --sponsorblock-remove all  # Remove all sponsor segments
+            [ $? -ne 0 ] && { cat $ytdl/ytdlp_error_log.txt; echo -e "${Yellow}Failed to download MP3!${Reset}"; }
           fi
           echo; read -p "Press Enter to continue..."
           break
@@ -492,7 +495,7 @@ dl() {
         fi
         ;;
       +([0-9])'+'+([0-9]) )
-          yt-dlp --js-runtimes deno --remote-components ejs:github -f "$format" $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mkv --embed-thumbnail --add-metadata --write-info-json --write-subs --sub-lang all --sub-format vtt --sponsorblock-mark sponsor --external-downloader-args "aria2c: -x 16 -s 16 --console-log-level=error --download-result=hide --summary-interval=0" $cert "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+          yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github -f "$format" $items_args --ffmpeg-location $(dirname $(command -v ffmpeg)) --merge-output-format mkv --embed-thumbnail --add-metadata --write-info-json --write-subs --sub-lang all --sub-format vtt --sponsorblock-mark sponsor --external-downloader-args "aria2c: -x 16 -s 16 --console-log-level=error --download-result=hide --summary-interval=0" $cert "$url" -o "$Movies/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
           if [ $? -ne 0 ]; then
             cat $ytdl/ytdlp_error_log.txt
             echo -e "$notice ${Yellow}Failed to download Selected formate code $format in MKV!${Reset}"
@@ -503,23 +506,22 @@ dl() {
           fi
         ;;
       [Pp][Nn][Gg] | [Jj][Pp][Gg] | [Jj][Pp][Ee][Gg] | [Ww][Ee][Bb][Pp] | [Gg][Ii][Ff] | [Ii][Mm][Aa][Gg][Ee][Ss])
-        yt-dlp --js-runtimes deno --remote-components ejs:github --skip-download --write-thumbnail --ffmpeg-location $(dirname $(command -v ffmpeg)) --convert-thumbnails png "$url" -o "$Pictures/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+        yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github --skip-download --write-thumbnail --ffmpeg-location $(dirname $(command -v ffmpeg)) --convert-thumbnails png "$url" -o "$Pictures/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
         if [ $? -ne 0 ]; then
           cat $ytdl/ytdlp_error_log.txt
           echo -e "$notice ${Yellow}Failed to download Images as PNG! Falling back to JPG format.${Reset}"
-          yt-dlp --js-runtimes deno --remote-components ejs:github --skip-download --write-thumbnail --ffmpeg-location $(dirname $(command -v ffmpeg)) --convert-thumbnails jpg "$url" -o "$Pictures/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+          yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github --skip-download --write-thumbnail --ffmpeg-location $(dirname $(command -v ffmpeg)) --convert-thumbnails jpg "$url" -o "$Pictures/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
           if [ $? -ne 0 ]; then
             cat $ytdl/ytdlp_error_log.txt
             echo -e "$notice ${Yellow}Failed to download Images as JPG! Falling back to default format (WEBP).${Reset}"
-            yt-dlp --js-runtimes deno --remote-components ejs:github --skip-download --write-thumbnail "$url" -o "$Pictures/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+            yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github --skip-download --write-thumbnail "$url" -o "$Pictures/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
             if [ $? -ne 0 ]; then
               cat $ytdl/ytdlp_error_log.txt
               echo -e "$notice ${Yellow}Failed to download Images !!${Reset}"
             else
               latest_webp=$(ls -t "$Pictures"/*.webp | head -1)
-              ffmpeg -i "$latest_webp" "${latest_webp%.*}.png" &>/dev/null
-              ffmpeg -i "$latest_webp" "${latest_webp%.*}.jpg" &>/dev/null 2>&1
-              rm -f "$latest_webp"
+              ffmpeg -i "$latest_webp" "${latest_webp%.*}.png" &>/dev/null || ffmpeg -i "$latest_webp" "${latest_webp%.*}.jpg" &>/dev/null 2>&1
+              ([ -f "${latest_webp%.*}.png" ] && [ -f "${latest_webp%.*}.jpg" ]) && rm -f "$latest_webp"
               echo; read -p "Press Enter to continue..."
               break
             fi
@@ -748,13 +750,7 @@ while true; do
             done
             ;;
           "PDF")
-            if ! qpdf --version &>/dev/null; then
-              if [ $isAndroid == true ]; then
-                pkgInstall qpdf
-              elif [ $isMacOS == true ]; then
-                formulaeInstall qpdf
-              fi
-            fi
+            ! qpdf --version &>/dev/null && pkgInstall "qpdf"
             opt=("Encrypt" "Decrypt" "Images→PDF" "PDF→Images")
             selected_opt=0
             while true; do
@@ -803,7 +799,7 @@ while true; do
         pkgReinstall "python"
         pkgReinstall "ffmpeg"
         pkgReinstall "yt-dlp"
-        pkgReinstall "nodejs"
+        pkgReinstall "node"
         pkgReinstall "deno"
         pkgReinstall "imagemagick"
       fi
@@ -831,10 +827,11 @@ while true; do
                 Yes)
                   pkgUninstall "jq"
                   pkgUninstall "aria2c"
+                  python3 -m pip show curl-cffi &>/dev/null && python3 -m pip uninstall curl-cffi --break-system-packages -y &>/dev/null
                   pkgUninstall "python"
                   pkgUninstall "ffmpeg"
                   [ $isAndroid == true ] && pkgUninstall "python-yt-dlp" || pkgUninstall "yt-dlp"
-                  pkgUninstall "nodejs"
+                  pkgUninstall "node"
                   [ $isFedora == true ] && { rm -rf ~/.deno ~/.cache/deno; sed -i '/\.deno\/env/d' ~/.bashrc; source ~/.bashrc; } || pkgUninstall "deno"
                   pkgUninstall "imagemagick"
                   ;;
