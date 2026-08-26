@@ -119,6 +119,11 @@ else
   run
 fi
 
+if ! yt-dlp --version &>/dev/null; then
+  [ $isAndroid == true ] && pkgReinstall "python-yt-dlp" || pkgReinstall "yt-dlp"
+fi
+python3 -c "import curl_cffi; print(curl_cffi.__version__)" &>/dev/null || python3 -m pip install --no-cache-dir --force-reinstall curl-cffi &>/dev/null
+
 print_ytdlp() {
   printf "${Red}              __     ${Reset}      ${White} __         ${Reset}${Red}       __  __           ${Reset}\n"
   printf "${Red}             |  \    ${Reset}      ${White}|  \        ${Reset}${Red}      |  \|  \          ${Reset}\n"
@@ -136,22 +141,29 @@ print_ytdlp() {
 }
 
 crop_artwork() {
-  latest_mp3=$(ls -t "$Music"/*.mp3 | head -1)
-  
-  # Download thumbnail separately || --write-thumbnail
+  mapfile -t songsListAfterDownload < <(ls -t "$Music"/*.mp3 2>/dev/null)
+  totalSongsDownloaded=$((${#songsListAfterDownload[@]} - ${#songsListBeforeDownload[@]}))
+  mapfile -t dlSongsList < <(printf '%s\n' "${songsListAfterDownload[@]}" | head -$totalSongsDownloaded)
+  mapfile -t imagesListBeforeDownload < <(ls -t "$Music"/*.png 2>/dev/null)
   yt-dlp --impersonate chrome --js-runtimes deno --remote-components ejs:github --skip-download --write-thumbnail --convert-thumbnails png "$url" -o "$Music/%(title)s.%(ext)s" -q --progress 2> $ytdl/ytdlp_error_log.txt
+  [ -f "$Music/${playlist_title[0]}.jpg" ] && rm -f "$Music/${playlist_title[0]}.jpg"
+  mapfile -t imagesListAfterDownload < <(ls -t "$Music"/*.png 2>/dev/null)
+  mapfile -t dlImagesList < <(printf '%s\n' "${imagesListAfterDownload[@]}" | head -$totalSongsDownloaded)
+  for ((i=0; i<$totalSongsDownloaded; i++)); do
+    latest_mp3="${dlSongsList[i]}"
+    latest_png="${dlImagesList[i]}"
   
-  latest_png=$(ls -t "$Music"/*.png | head -1)
-  
-  if [ -f "$latest_png" ]; then
-    cropped_png="${latest_png%.*}.cropped.png"
-    magick "$latest_png" -thumbnail 500x500^ -gravity center -extent 500x500 "$cropped_png"
+    if [ -f "$latest_png" ]; then
+      cropped_png="${latest_png%.*}.cropped.png"
+      temp_mp3="${latest_mp3%.*}.temp.mp3"
+      magick "$latest_png" -thumbnail 500x500^ -gravity center -extent 500x500 "$cropped_png"
     
-    ffmpeg -i "$latest_mp3" -i "$cropped_png" -map 0 -map 1 -c copy -id3v2_version 3 -metadata:s:v title="Album cover" -metadata:s:v comment="Cover (front)" -y "${latest_mp3%.*}.temp.mp3" &>/dev/null
+      ffmpeg -i "$latest_mp3" -i "$cropped_png" -map 0 -map 1 -c copy -id3v2_version 3 -metadata:s:v title="Album cover" -metadata:s:v comment="Cover (front)" -y "$temp_mp3" &>/dev/null
     
-    [ -f "${latest_mp3%.*}.temp.mp3" ] && mv -f "${latest_mp3%.*}.temp.mp3" "$latest_mp3"
-    rm -f "$latest_png" "$cropped_png"
-  fi
+      [ -f "$temp_mp3" ] && mv -f "$temp_mp3" "$latest_mp3"
+      rm -f "$latest_png" "$cropped_png"
+    fi
+  done
 }
 
 playlistNameAsAlbumMetadata() {
@@ -317,6 +329,7 @@ dl() {
       URLData
     fi
     [ -n "$playlist_items" ] && items_args="--playlist-items $playlist_items" || items_args=""
+    mapfile -t songsListBeforeDownload < <(ls -t "$Music"/*.mp3 2>/dev/null)
   while true; do
     case "$format" in
       [Bb][Ee][Ss][Tt][Vv][Ii][Dd][Ee][Oo])

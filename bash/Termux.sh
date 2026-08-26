@@ -23,6 +23,14 @@ pkgInstall() {
   fi
 }
 
+pkgReinstall() {
+  local pkg=$1
+  if echo "$installedPkg" | grep -q "^$pkg/" 2>/dev/null; then
+    echo -e "$running Reinstalling $pkg pkg.."
+    pkg reinstall -y "$pkg" &>/dev/null
+  fi
+}
+
 pkgUninstall() {
   installedPkg=$(pkg list-installed 2>/dev/null)
   pkg=$1
@@ -62,10 +70,14 @@ dependencies() {
   pkgInstall "python"
   python3 -m pip show curl-cffi &>/dev/null || python3 -m pip install curl-cffi &>/dev/null
   pkgInstall "libc++"  # libc++ update
+  pkgInstall "libbluray"  # libbluray update
+  pkgInstall "x265"
   pkgInstall "ffmpeg"
   pkgInstall "python-yt-dlp"
   pkgInstall "nodejs"
   pkgInstall "deno"
+  pkgInstall "libx265"
+  pkgInstall "libheif"  # libheif update
   pkgInstall "imagemagick"
 }
 [ $AutoUpdatesDependencies == true ] && checkInternet && dependencies

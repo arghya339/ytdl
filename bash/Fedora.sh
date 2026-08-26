@@ -22,6 +22,14 @@ pkgInstall() {
   fi
 }
 
+pkgReinstall() {
+  local dnf=${1}
+  if grep -q "^$dnf" <<< "$dnfList" 2>/dev/null; then
+    echo -e "$running Reinstalling $dnf package.."
+    sudo dnf reinstall -y "$dnf" &>/dev/null
+  fi
+}
+
 pkgUninstall() {
   dnf=${1}
   dnfList=$(dnf list --installed 2>/dev/null)
@@ -43,10 +51,13 @@ dependencies() {
   pkgInstall "aria2"
   pkgInstall "python"
   python3 -m pip show curl-cffi &>/dev/null || python3 -m pip install curl-cffi &>/dev/null
+  pkgInstall "x265"
   pkgInstall "ffmpeg"
   pkgInstall "yt-dlp"
   pkgInstall "nodejs"
   deno -V &>/dev/null || curl -fsSL https://deno.land/install.sh | sh
+  pkgInstall "libx265"
+  pkgInstall "libheif"
   pkgInstall "imagemagick"
 }
 [ $AutoUpdatesDependencies == true ] && checkInternet && dependencies

@@ -49,10 +49,12 @@ dependencies() {
   pkgInstall "aria2"
   pkgInstall "python"
   python3 -m pip show curl-cffi &>/dev/null || python3 -m pip install curl-cffi --break-system-packages --user &>/dev/null
+  pkgInstall "x265"
   pkgInstall "ffmpeg"
   pkgInstall "yt-dlp"
   pkgInstall "node"
   pkgInstall "deno"
+  pkgInstall "libheif"
   pkgInstall "imagemagick"
   # https://github.com/aria2/aria2/issues/1920
   aria2c -q -U "User-Agent: $USER_AGENT" --header="Referer: https://one.one.one.one/" --ca-certificate="/etc/ssl/cert.pem" --async-dns=true --async-dns-server="$cloudflareIP" "https://one.one.one.one/" >/dev/null 2>&1
