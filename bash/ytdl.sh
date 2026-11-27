@@ -558,6 +558,20 @@ dl() {
   done
 }
 
+installYtmRs() {
+  [ -f /Applications/ytm-rs.app/Contents/MacOS/ytm-rs ] && ytmRsVersion=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" /Applications/ytm-rs.app/Contents/Info.plist)
+  ghResp=$(curl -sL https://api.github.com/repos/grapedjuice/ytm-rs/releases/latest)
+  rv=$(jq -r '.tag_name | sub("^v"; "")' <<< "$ghResp")
+  [ $(uname -m) == "x86_64" ] && ew="macos-x86_64.dmg" || ew="macos-aarch64.dmg"
+  if [ "$ytmRsVersion" != "$rv" ]; then
+    dlUrl=$(jq -r --arg ew "$ew" '.assets[].browser_download_url | select(endswith($ew))' <<< "$ghResp"); filePath=$HOME/Downloads/$(basename $dlUrl)
+    while true; do
+      curl -L --progress-bar -C - -o $filePath $dlUrl && break || sleep 5
+    done
+    [ -f $filePath ] && open $filePath
+  fi
+}
+
 printf '\033[2J\033[3J\033[H'  # fully clear the screen and reset scrollback  # \033[2J: Clears visible screen. # \033[3J: Clears scrollback buffer (macOS). # \033[H: Moves cursor to top-left.
 input=2
 while true; do
@@ -568,17 +582,17 @@ while true; do
       updates
       dependencies
       if [ $isMacOS == true ]; then
-        pkgUpdate "vlc"
-        pkgUpdate "aural"
-        pkgUpdate "freetube"
-        pkgUpdate "pear-desktop"  # https://github.com/pear-devs/pear-desktop
+        brewUpdate "vlc"
+        brewUpdate "aural"
+        brewUpdate "freetube"
+        installYtmRs
       fi
       ;;
     Online\ Play)
       if [ $isMacOS == true ]; then
         echo -e "$running Installing Online Player..."
-        pkgInstall "freetube" && open -a "FreeTube"  # install and open freetube for online YT video playback
-        pkgInstall "pear-desktop" && open -a "YouTube Music"  # install and open pear-desktop for online YT Music audio playback
+        brewInstall "freetube" && open -a "FreeTube"  # install and open freetube for online YT video playback
+        installYtmRs && open -a ytm-rs &>/dev/null
       fi
       ;;
     Download) dl ;;
@@ -801,20 +815,20 @@ while true; do
     Player)
       if [ $isMacOS == true ]; then
         ehco -e "$running Installing Player..."
-        pkgInstall "vlc"  # install vlc player for local/remote video playback
-        pkgInstall "aural"  # install aural player for local audio playback
+        brewInstall "vlc"  # install vlc player for local/remote video playback
+        brewInstall "aural"  # install aural player for local audio playback
       fi
       ;;
     Reinstall)
       if [ $isMacOS == true ]; then
-        pkgReinstall "jq"
-        pkgReinstall "aria2"
-        pkgReinstall "python"
-        pkgReinstall "ffmpeg"
-        pkgReinstall "yt-dlp"
-        pkgReinstall "node"
-        pkgReinstall "deno"
-        pkgReinstall "imagemagick"
+        portReinstall "jq"
+        portReinstall "aria2"
+        portReinstall "python"
+        portReinstall "ffmpeg"
+        portReinstall "yt-dlp"
+        #portReinstall "$lNJs"
+        portReinstall "deno"
+        portReinstall "Imagemagick7"
       fi
       ;;
     Uninstall)
@@ -844,9 +858,9 @@ while true; do
                   pkgUninstall "python"
                   pkgUninstall "ffmpeg"
                   [ $isAndroid == true ] && pkgUninstall "python-yt-dlp" || pkgUninstall "yt-dlp"
-                  pkgUninstall "node"
+                  [ $isMacOS == false ] && pkgUninstall "node" #|| portUninstall "$lNJs"
                   [ $isFedora == true ] && { rm -rf ~/.deno ~/.cache/deno; sed -i '/\.deno\/env/d' ~/.bashrc; source ~/.bashrc; } || pkgUninstall "deno"
-                  pkgUninstall "imagemagick"
+                  [ $isMacOS == true ] && portUninstall "Imagemagick7" || pkgUninstall "imagemagick"
                   ;;
               esac
               confirmPrompt "Do you want to remove Player?" "ynButtons" "1" && response=Yes || response=No
@@ -856,7 +870,7 @@ while true; do
                     pkgUninstall "vlc"
                     pkgUninstall "aural"
                     pkgUninstall "freetube"
-                    pkgUninstall "pear-desktop"  # youtube-music uninstall
+                    rm -rf /Applications/ytm-rs.app &>/dev/null
                   fi
                   ;;
               esac
